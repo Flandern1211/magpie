@@ -16,11 +16,12 @@ import (
 // cards (RemoteCardsPath, read here for the Usage page): routing now goes
 // by them too, as kept here, never waiting on the network.
 //
-// A window's json leaves out what routing reads (Span, Model, Aside), so
-// a magpie tells another its cards with Routing beside the windows
-// (ToldRouting), and the cards read are given them back (withRouting). A
-// card from a magpie too old to tell them isn't weighed: a "7 days ·
-// Opus" window would count against Sonnet, a five hours as a week.
+// A window's json leaves out what routing reads (Span, Model, Aside, the
+// models it counts), so a magpie tells another its cards with Routing
+// beside the windows (ToldRouting), and the cards read are given them
+// back (withRouting). A card from a magpie too old to tell them isn't
+// weighed: a "7 days · Opus" window would count against Sonnet, a five
+// hours as a week.
 
 // ToldRouting is cs, each card with its windows' Routing, for another
 // magpie: the gateway's answer of RemoteCardsPath.
@@ -30,7 +31,8 @@ func ToldRouting(cs []SubscriptionQuota) []SubscriptionQuota {
 		if len(q.Windows) > 0 {
 			q.Routing = make([]lastWindow, len(q.Windows))
 			for j, w := range q.Windows {
-				q.Routing[j] = lastWindow{w.Span, w.Model, w.Aside}
+				q.Routing[j] = lastWindow{Span: w.Span, Model: w.Model, Aside: w.Aside,
+					Models: w.models, NotModels: w.notModels}
 			}
 		}
 		out[i] = q
@@ -49,6 +51,7 @@ func withRouting(cs []SubscriptionQuota) []SubscriptionQuota {
 			for j, w := range q.Windows {
 				r := q.Routing[j]
 				w.Span, w.Model, w.Aside = r.Span, r.Model, r.Aside
+				w.matchModels(r.Models, r.NotModels)
 				if w.Span == 0 {
 					w.Span = windowSpan(w)
 				}

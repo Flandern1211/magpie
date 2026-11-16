@@ -362,8 +362,11 @@ routing metadata, including on aside windows, so neither the card nor its
 model scope is lost (#4168). Restoring uses the same case-insensitive and
 bare-id/`@size` matching as a fresh reading; `models` takes precedence when
 both lists are present. Existing snapshots without lists keep their original
-scope. [`quota_last.go`](../../internal/provider/quota_last.go),
+scope. The same lists ride the `Routing` a Remote magpie tells its cards
+with, so a window read there counts the same models
+(`TestRemoteAllowanceModelScope`). [`quota_last.go`](../../internal/provider/quota_last.go),
 [`plugin_usage.go`](../../internal/provider/plugin_usage.go),
+[`remote_allowance.go`](../../internal/provider/remote_allowance.go),
 `TestKeepLastPluginWindows`, `TestKeepLastLegacyWindows`,
 `TestPluginLastAllowance` (the host's usage read through startup routing).
 

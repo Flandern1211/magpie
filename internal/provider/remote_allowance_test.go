@@ -2,6 +2,7 @@ package provider
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 	"time"
 )
@@ -113,5 +114,41 @@ func TestRemoteAllowance(t *testing.T) {
 	peer.Unlock()
 	if gets != 1 {
 		t.Errorf("the remote was asked %d times, want 1 within remoteCardsFor", gets)
+	}
+}
+
+// A remote card's window that counts only some models keeps that scope on
+// the way there and back (#4168): a pool of one model must not count
+// against another, as a restored local reading doesn't.
+func TestRemoteAllowanceModelScope(t *testing.T) {
+	now := time.Now()
+	at := func(d time.Duration) *time.Time { t := now.Add(d); return &t }
+	card := SubscriptionQuota{Provider: "claude", Name: "Claude Code", User: "a@x.com", Kind: "subscription",
+		Windows: []QuotaWindow{
+			{Name: "Day", Used: 10, ResetsAt: at(10 * time.Hour), Span: 24 * time.Hour},
+			{Name: "Pool", Used: 100, ResetsAt: at(3 * time.Hour), Span: 5 * time.Hour, models: []string{"claude-opus-5-5"}},
+		}}
+	told := ToldRouting([]SubscriptionQuota{card})
+	b, err := json.Marshal(told[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var back SubscriptionQuota
+	if err := json.Unmarshal(b, &back); err != nil {
+		t.Fatal(err)
+	}
+	got := withRouting([]SubscriptionQuota{back})[0]
+	if len(got.Windows) != 2 {
+		t.Fatalf("windows: %+v", got.Windows)
+	}
+	if !got.Windows[1].Counts("claude-opus-5-5") || got.Windows[1].Counts("claude-sonnet-5-5") {
+		t.Fatalf("the pool lost its scope on the way back: %+v", got.Windows[1])
+	}
+	a := allowanceOf(got.Windows, now)
+	if used, _ := a.For("claude-sonnet-5-5", now); used != 10 {
+		t.Errorf("sonnet: used %v, want 10 (the pool isn't its allowance)", used)
+	}
+	if used, _ := a.For("claude-opus-5-5", now); used != 100 {
+		t.Errorf("opus: used %v, want 100", used)
 	}
 }
