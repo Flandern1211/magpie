@@ -1,6 +1,7 @@
 package gui
 
 import (
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -53,6 +54,73 @@ func TestSessionTitlesNameOtherAgents(t *testing.T) {
 	want := map[string]string{"claude:" + id: "路由会话名"}
 	if len(out.Titles) != len(want) || out.Titles["claude:"+id] != want["claude:"+id] {
 		t.Fatalf("titles = %v, want %v (body %s)", out.Titles, want, w.Body)
+	}
+}
+
+// Orca's name is the one the user sees for a Codex chat it runs, so both
+// the name-only API and Routing's grouped refresh put it before Codex's
+// own thread name.
+func TestSessionTitlesPreferOrcaForCodex(t *testing.T) {
+	sandboxHome(t)
+	codex := t.TempDir()
+	t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
+	t.Setenv("CODEX_HOME", codex)
+	t.Cleanup(sessions.Reset)
+	sessions.Reset()
+	const id = "019b0001-aaaa-7bbb-8ccc-000000000003"
+	if err := os.WriteFile(filepath.Join(codex, "session_index.jsonl"), []byte(`{"id":"`+id+`","thread_name":"Codex 自己的名字","updated_at":"2026-11-04T10:01:00Z"}`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	path := sessions.OrcaTitleDBPath()
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	for _, q := range []string{
+		`CREATE TABLE agent_session_records (
+			session_id TEXT PRIMARY KEY,
+			record_json TEXT NOT NULL,
+			adopted_native_id TEXT GENERATED ALWAYS AS (
+				CASE WHEN json_valid(record_json) THEN COALESCE(
+					json_extract(record_json,'$.providerHandleChain[#-1].handle.nativeId'),
+					json_extract(record_json,'$.providerHandleChain[#-1].handle.sessionId'),
+					json_extract(record_json,'$.providerHandleChain[#-1].handle.threadId')) END
+			) VIRTUAL
+		)`,
+		`INSERT INTO agent_session_records (session_id, record_json) VALUES ('orca-1', '{"provider":"codex","providerHandleChain":[{"handle":{"provider":"codex","threadId":"` + id + `"}}],"conversationName":"Orca 给 Codex 的名字","updatedAt":200}')`,
+	} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	mux := http.NewServeMux()
+	traceRoutes(mux)
+	ask := func(body string, out any) {
+		t.Helper()
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("POST", "/api/gateway/session-titles", strings.NewReader(body)))
+		if w.Code != 200 {
+			t.Fatalf("%d %s", w.Code, w.Body)
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), out); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var legacy map[string]string
+	ask(`{"ids":["`+id+`"]}`, &legacy)
+	if legacy[id] != "Orca 给 Codex 的名字" {
+		t.Errorf("name-only API = %q", legacy)
+	}
+	var grouped struct {
+		Names map[string]string `json:"names"`
+	}
+	ask(`{"ids":["`+id+`"],"groups":true,"routeIds":[]}`, &grouped)
+	if grouped.Names[id] != "Orca 给 Codex 的名字" {
+		t.Errorf("grouped API = %q", grouped.Names)
 	}
 }
 

@@ -2193,6 +2193,9 @@ func Reset() {
 	desktopTitles.Lock()
 	desktopTitles.names, desktopTitles.last = nil, nil
 	desktopTitles.Unlock()
+	orcaTitles.Lock()
+	orcaTitles.names, orcaTitles.stamp, orcaTitles.path, orcaTitles.mask, orcaTitles.readMask = nil, "", "", 0, 0
+	orcaTitles.Unlock()
 	directoryCache.Lock()
 	directoryCache.entries = map[string]directoryEntry{}
 	directoryCache.Unlock()
@@ -2463,14 +2466,18 @@ func assembleListed(fs []file, price func(string) *catalog.Price, codexTitle fun
 			}
 		}
 	}
-	// the name the session goes by in its agent: one the user gave it, else
-	// Codex's thread name (session_index.jsonl), else the title the agent
-	// made, else the first prompt, else the first message
+	// the name the session goes by in its agent: Orca's for a session it
+	// runs, else one the user gave it, else Codex's thread name
+	// (session_index.jsonl), else the title the agent made, else the first
+	// prompt, else the first message
 	if s.Agent == "codex" && s.WSL == "" && custom == "" {
 		custom = codexTitle(s.ID)
 	}
 	if s.Agent == "claude-desktop" && s.WSL == "" {
 		custom = cmp.Or(DesktopTitles([]string{s.ID})[s.ID], custom)
+	}
+	if s.WSL == "" && (s.Agent == "claude" || s.Agent == "codex") {
+		custom = cmp.Or(orcaTitle(s.Agent, s.ID), custom)
 	}
 	s.Title = cmp.Or(custom, named, s.Title, first)
 	// in the models' order: summed in the map's, the cost came out a last
@@ -3373,10 +3380,10 @@ func findListed(agent, id string) (Session, bool) {
 // Titles is the title of each session named by key (agent:id, as Get takes
 // it) that has its files on this computer: the name it was given, else the
 // agent's own title, else its first prompt. A key with no files, or a
-// session with no title, is left out. Desktop's local metadata can name a
-// session without its CLI transcript. The Routing page uses this too (#1293).
-// A ZCode request names its session without the sess_ prefix its database
-// gives it, so that id names the session too.
+// session with no title, is left out. Desktop's local metadata and Orca's
+// own store can name a session without its CLI transcript. The Routing
+// page uses this too (#1293). A ZCode request names its session without the
+// sess_ prefix its database gives it, so that id names the session too.
 func Titles(keys []string) map[string]string {
 	out := map[string]string{}
 	if len(keys) == 0 {
@@ -3394,6 +3401,14 @@ func Titles(keys []string) map[string]string {
 					out[k] = t.title
 				}
 			}
+		}
+	}()
+	// A chat of Orca's goes by the name Orca gives it, even when the CLI's
+	// own transcript is gone: what the user sees in Orca is what magpie
+	// shows. It wins over the name the CLI wrote, as it does in the list.
+	defer func() {
+		for k, name := range OrcaTitles(keys) {
+			out[k] = name
 		}
 	}()
 	want := make(map[string]bool, len(keys))

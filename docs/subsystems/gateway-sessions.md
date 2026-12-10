@@ -394,6 +394,54 @@ capabilities to a gateway row. Verification: `TestDesktopSessionTitles`,
 `TestDesktopSessionTitleInStats`, `TestDesktopTitlesReadOncePerList`,
 `TestDesktopSessionTitlesOnPages`.
 
+Orca (orca.dev, v1.4.290) runs the user's own Claude Code and Codex CLIs,
+but keeps its own record of every chat. The name the user sees there is the
+row's `conversationName` in `agent-session-domain.db` in Orca's Electron
+appData folder (`%APPDATA%\Orca` on Windows, `~/Library/Application
+Support/Orca` on macOS, `$XDG_CONFIG_HOME/Orca` or `~/.config/Orca`
+elsewhere), not the title the CLI wrote. [`OrcaTitles`](../../internal/sessions/orca_titles.go)
+reads that store: `agent_session_records.record_json` holds the whole chat,
+and its generated `adopted_native_id` is the last provider handle's native
+id, so a row is found by the Claude Code session UUID or Codex thread id the
+client sent. Orca's name wins over the CLI's own title, because it is the
+name the user sees in Orca; a name the user gave in Orca
+(`conversationNameSource: "user"`) wins over one Orca made, and between two
+it made the newer `updatedAt` (milliseconds) wins. The name is normalized
+as Orca normalizes it (unrenderable runs one space, blank names none, cut
+at 200 UTF-16 code units).
+
+The store is opened through [`sqlitedb.OpenReadOnly`](../../internal/sqlitedb/readonly.go):
+immutable with no write-ahead log, read-only in place while Orca runs (so
+its log is read too, as any reader of the app's does), or from a private
+copy when a log has no index. No snapshot of the whole database is copied
+while Orca runs. The names stand for two seconds (`orcaTitlesHeld`) and
+are read again only when the store or its log's size and time changed; a
+store that can't be read leaves the last names standing (unknown, not
+untitled), and one gone takes its names with it. Only the agents asked for
+are read: the store holds both Claude Code's and Codex's chats, and one the
+user didn't allow is not read. The read is behind the same session consent
+as the CLIs: `OrcaTitles` asks `Reads` for each agent asked for, and native
+assembly reaches it only for a session already listed under that gate.
+Native rows take the name in `assembleListed`, so the Sessions page, stats
+summaries and `Get`/`Find` show it. Gateway-only rows take it in
+`desktopExternalTitles` ([`external.go`](../../internal/sessions/external.go)),
+before the recorded first prompt, which covers the Sessions list, manage,
+detail and stats projections. Routing's `/api/gateway/session-titles`
+(`Titles`) can also name a chat whose CLI transcript is gone.
+`CodexSessionTitles` ([`codex_titles.go`](../../internal/sessions/codex_titles.go))
+puts Orca's name before Codex's thread name and the native/gateway fallback;
+Routing's first trace payload, its name refresh, the legacy name-only API
+and the Usage Context page all read it, so a Codex thread name never hides
+the name Orca shows. None of these grants resume or transcript
+capabilities. Verification: `TestOrcaTitlesNameItsChats`,
+`TestOrcaTitlesReadARunningStore`, `TestOrcaTitlesWithoutAStore`,
+`TestOrcaTitleName`, `TestOrcaTitleNamesTheSessions`,
+`TestOrcaTitleWithoutTheCLIFile`, `TestOrcaTitlesRespectTheAgentRead`,
+`TestOrcaTitlesPathIsolationAndLastGood`, `TestOrcaTitlesNameGatewaySessions`,
+`TestCodexSessionTitlesPreferOrca`, `TestOrcaAppData`; the API's two
+Codex name paths are held by `TestSessionTitlesPreferOrcaForCodex` in
+[`session_names_test.go`](../../internal/gui/session_names_test.go).
+
 A ZCode request names its session without the `sess_` prefix ZCode's
 database gives it, so `Titles` looks a `zcode:` key up under both and
 answers under the id asked for (#5195). Verification:
@@ -624,7 +672,10 @@ that take a session already listed (`TranscriptOf`, `ContentOf`,
 return `ErrNotRead`, so a cache from before a switch was turned off is
 read no further. So the Sessions page and list, stats, the overview, the
 call and trace indexes, Usage's agent-file calls and the Codex and Pi
-title readers all go through it.
+title readers all go through it. Orca's title index is behind the same
+consent: `OrcaTitles` asks it for Claude Code or Codex, and native
+assembly reaches the index only for a session already listed under that
+gate.
 
 `SettleReads` decides once, for an install with no `SessionReads`: one
 that kept a sessions cache (`sessions.json`) or a call cache
