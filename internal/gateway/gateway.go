@@ -8060,6 +8060,7 @@ func (s *Server) forwardOnce(ctx context.Context, p provider.Provider, to provid
 	// away, broken (ref_loops.go, #9463)
 	body = googleToolRefLoops(to, body)
 	body = geminiTypes(body, copilotGemini(p, body))
+	body = geminiTypeLists(body)
 	body = kimiLockedSampling(p, to, body)
 	body = clinePin(p, to, body)
 	// the upstream provider the user picked for the model at OpenRouter
