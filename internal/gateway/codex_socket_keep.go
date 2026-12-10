@@ -125,9 +125,12 @@ func (k *codexKept) closeNormally() {
 func codexKeepKey(req *http.Request, body []byte) string {
 	sid, tid := req.Header.Get("Session-Id"), req.Header.Get("Thread-Id")
 	if sid == "" && tid == "" {
-		// Codex's prompt_cache_key is its thread's id
-		if sid = topGet(body, "prompt_cache_key").String(); sid == "" {
-			return ""
+		// OpenCode's conversation is in x-opencode-session
+		if sid = req.Header.Get("X-Opencode-Session"); sid == "" {
+			// Codex's prompt_cache_key is its thread's id
+			if sid = topGet(body, "prompt_cache_key").String(); sid == "" {
+				return ""
+			}
 		}
 	}
 	return codexKeepKeyOf(req, sid, tid)
