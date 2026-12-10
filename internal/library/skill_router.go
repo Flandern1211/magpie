@@ -616,7 +616,9 @@ func routedAt(dir, skills, name, n string) string {
 // Kimi Code read too, and which would give them every description again.
 // What magpie wrote is recorded as a command's is (Applied.RouterCommands,
 // syncOwnFiles); a library command or a file of the user's by that name
-// stays, and that skill gets none. Other agents: none.
+// stays, and that skill gets none. Claude Code's own built-in /ship and
+// /steward (2.1.336) take their names too, so those skills stay in the
+// router without a stub (#8902). Other agents: none.
 func (l *Library) routerCommands(t *Target, routed map[string]bool, a *Applied, res *Result) {
 	if len(routed) == 0 && len(a.RouterCommands) == 0 {
 		return
@@ -634,6 +636,12 @@ func (l *Library) routerCommands(t *Target, routed map[string]bool, a *Applied, 
 		rdir := routerDir(t.Skills)
 		for _, n := range slices.Sorted(maps.Keys(routed)) {
 			if strings.ContainsAny(n, `:/\`) {
+				continue
+			}
+			switch n {
+			case "ship", "steward":
+				// Claude Code 2.1.336's built-in commands reject a
+				// command file of the same name (#8902).
 				continue
 			}
 			if c := l.command(n); c != nil && slices.Contains(c.Agents, t.Agent.ID) {
