@@ -379,6 +379,36 @@ func TestCollectSignInsLeavesARotatingSignInOut(t *testing.T) {
 	}
 }
 
+// Stay and Local describe sign-ins that never ride the sync. A merge must
+// carry both computers's descriptions onward and say what to sign in to here.
+func TestMergeSignInsKeepsStayInformation(t *testing.T) {
+	local := &SignIns{
+		Stay:  map[string]string{"minimax-code": "MiniMax Code"},
+		Local: map[string]string{"codearts": "Huawei Cloud CodeArts"},
+	}
+	remote := &SignIns{
+		Stay:  map[string]string{"qoder": "Qoder"},
+		Local: map[string]string{"officeace": "OfficeAce"},
+	}
+	shared, plan, _ := MergeSignIns(local, remote, nil)
+	if shared.Stay["minimax-code"] != "MiniMax Code" || shared.Stay["qoder"] != "Qoder" {
+		t.Fatalf("the merge lost the sign-ins that stay: %v", shared.Stay)
+	}
+	if shared.Local["codearts"] != "Huawei Cloud CodeArts" || shared.Local["officeace"] != "OfficeAce" {
+		t.Fatalf("the merge lost the app-bound sign-ins: %v", shared.Local)
+	}
+	if want := []string{"Qoder"}; !slices.Equal(plan.Stay, want) {
+		t.Fatalf("the plan says %v stay elsewhere, want %v", plan.Stay, want)
+	}
+	res, err := ApplySignIns(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"Qoder"}; !slices.Equal(res.Stay, want) {
+		t.Fatalf("the result says %v stay elsewhere, want %v", res.Stay, want)
+	}
+}
+
 func TestMergeSignInsDoesNotTakeARotatingSignInIn(t *testing.T) {
 	signIn(t)
 	declaresRotating(t)
