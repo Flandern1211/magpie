@@ -50,7 +50,33 @@ func (s *SignIns) Except(except []string) (kept, held *SignIns) {
 	} else {
 		kept.Codex = s.Codex
 	}
-	if len(held.Logins) == 0 && held.Plugins == nil && held.Codex == "" {
+	for id, name := range s.Stay {
+		if out[id] {
+			if held.Stay == nil {
+				held.Stay = map[string]string{}
+			}
+			held.Stay[id] = name
+		} else {
+			if kept.Stay == nil {
+				kept.Stay = map[string]string{}
+			}
+			kept.Stay[id] = name
+		}
+	}
+	for id, name := range s.Local {
+		if out[id] {
+			if held.Local == nil {
+				held.Local = map[string]string{}
+			}
+			held.Local[id] = name
+		} else {
+			if kept.Local == nil {
+				kept.Local = map[string]string{}
+			}
+			kept.Local[id] = name
+		}
+	}
+	if len(held.Logins) == 0 && held.Plugins == nil && held.Codex == "" && len(held.Stay) == 0 && len(held.Local) == 0 {
 		held = nil
 	}
 	return kept, held
@@ -79,6 +105,27 @@ func (s *SignIns) With(held *SignIns) *SignIns {
 	}
 	if out.Codex == "" {
 		out.Codex = held.Codex
+	}
+	for _, from := range []*SignIns{s, held} {
+		if from == nil {
+			continue
+		}
+		for id, name := range from.Stay {
+			if out.Stay == nil {
+				out.Stay = map[string]string{}
+			}
+			if _, ok := out.Stay[id]; !ok {
+				out.Stay[id] = name
+			}
+		}
+		for id, name := range from.Local {
+			if out.Local == nil {
+				out.Local = map[string]string{}
+			}
+			if _, ok := out.Local[id]; !ok {
+				out.Local[id] = name
+			}
+		}
 	}
 	return out
 }
