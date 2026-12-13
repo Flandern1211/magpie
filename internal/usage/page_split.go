@@ -73,7 +73,7 @@ func pageSplit(p Period, f Filter, now time.Time, take int, pass *cellPass, gate
 		if !named {
 			return nil, nil, nil, false
 		}
-		key = pageKeyOf(until, pass, k)
+		key = pageKeyOf(p.cacheUntil(now), pass, k)
 		switch {
 		case same(old) && old.key == key:
 			fresh := *old

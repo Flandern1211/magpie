@@ -45,6 +45,70 @@ func TestUsageRollingWindow(t *testing.T) {
 	}
 }
 
+// A period that ends now excludes records dated after it (#10031). The
+// reporter's three rows are joined by one just past the upper boundary:
+// today, --last 24h and --days 1 keep the call stamped now, not a future one.
+func TestUsagePeriodsExcludeFutureRecords(t *testing.T) {
+	groupsHome(t)
+	now := holdUsageClock(t, time.Date(2026, 9, 30, 12, 0, 0, 0, time.Local))
+	for _, tc := range []struct {
+		model string
+		at    time.Time
+	}{
+		{"ten-days-ago", now.Add(-10 * 24 * time.Hour)},
+		{"current", now},
+		{"just-future", now.Add(time.Nanosecond)},
+		{"future", now.Add(48 * time.Hour)},
+	} {
+		stats.Append(stats.Record{Time: tc.at, Agent: "codex", Provider: "a", Model: tc.model, Input: 5, Output: 2, Status: 200})
+	}
+	for _, args := range [][]string{
+		{"usage", "--csv", "today"},
+		{"usage", "--csv", "--last", "24h"},
+		{"usage", "--csv", "--days", "1"},
+	} {
+		var b strings.Builder
+		if err := usageTo(&b, args); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		recs, err := csv.NewReader(strings.NewReader(b.String())).ReadAll()
+		if err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if len(recs) != 2 {
+			t.Errorf("%v: %d rows, want the header and current:\n%s", args, len(recs), b.String())
+			continue
+		}
+		if recs[1][5] != "current" {
+			t.Errorf("%v: row is %q, want current", args, recs[1][5])
+		}
+	}
+	for _, args := range [][]string{
+		{"usage", "today"},
+		{"usage", "--last", "24h"},
+		{"usage", "--days", "1"},
+	} {
+		var b strings.Builder
+		if err := usageTo(&b, args); err != nil {
+			t.Fatalf("%v: %v", args, err)
+		}
+		if s := b.String(); !strings.Contains(s, "7 tokens") || !strings.Contains(s, "1 call") {
+			t.Errorf("%v: summary includes a future record:\n%s", args, s)
+		}
+	}
+	var b strings.Builder
+	if err := usageTo(&b, []string{"usage", "--csv", "all"}); err != nil {
+		t.Fatal(err)
+	}
+	recs, err := csv.NewReader(strings.NewReader(b.String())).ReadAll()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(recs) != 5 {
+		t.Errorf("all: %d rows, want the header and all 4 records", len(recs))
+	}
+}
+
 // An absent window keeps the default, while an explicitly empty --last or
 // --days is a missing value rather than a request to widen the window.
 func TestUsageRollingWindowAbsentAndEmpty(t *testing.T) {

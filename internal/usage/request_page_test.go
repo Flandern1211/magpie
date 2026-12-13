@@ -138,7 +138,7 @@ func TestCompactPageMatchesLedger(t *testing.T) {
 		}
 		rs := slices.DeleteFunc(slices.Clone(recs), func(r Record) bool { return r.Time.Before(gs) })
 		cs := slices.DeleteFunc(slices.Clone(logs), func(c sessions.Call) bool { return c.Time.Before(since) })
-		rows, sum, agents, providers := ledgerWith(since, Filter{}, rs, cs)
+		rows, sum, agents, providers := ledgerWithShared(since, period.Until(now), Filter{}, rs, cs, nil)
 		all := Ledgered{rows, sum, agents, providers}
 		day := now.AddDate(0, 0, -1).Format(time.DateOnly)
 		for _, f := range []Filter{{}, {Agent: "claude"}, {Provider: "a"}, {Failed: true}, {Query: "LOCAL"}, {Agent: "codex", Provider: UnknownProvider}, {Query: "no match"}, {Day: day}, {Day: day, Provider: "a"}, {Day: day, Model: "m", Failed: true}, {Day: "1900-01-01"}, {Through: SourceGateway}, {Through: SourceSession}} {
