@@ -1217,9 +1217,9 @@ func queryPageOf(p Period, f Filter, offset, limit int, readSource func(sessions
 		close(fl.done)
 	}()
 	// a rolling window's start moves with now, so its cells are never the
-	// same twice; the heatmap's sums are kept apart (heatParts)
+	// same twice; the heatmap's sums are kept apart (heatParts).
 	var cache *partCache
-	pk := partKey{p: p, f: f, since: p.Since(now), until: p.Until(now), loc: now.Location()}
+	pk := partKey{p: p, f: f, since: p.Since(now), until: p.cacheUntil(now), loc: now.Location()}
 	if p == heatmapPeriod {
 		cache = &partCache{old: idx.heatParts[pk], next: map[uint64]*chunkPart{}, pairs: idx.pairs[All], heatOld: idx.heatOld[pk], disk: heatDiskRef{root: idx.root, meta: idx.meta}}
 	} else if p.Last() == 0 {

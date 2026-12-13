@@ -30,8 +30,8 @@ func TestRollingWindowIsAPeriod(t *testing.T) {
 	if !p.Since(now).Equal(at(10, 9, 12)) {
 		t.Errorf("Since: %v, want Oct 9 12:00", p.Since(now))
 	}
-	if !p.Until(now).IsZero() {
-		t.Errorf("Until: %v, want zero (it runs up to now)", p.Until(now))
+	if !p.Until(now).Equal(now.Add(time.Nanosecond)) {
+		t.Errorf("Until: %v, want the instant after %v", p.Until(now), now)
 	}
 	s := Summarize(p)
 	if s.Calls != 2 || s.Period != p {
@@ -48,6 +48,46 @@ func TestRollingWindowIsAPeriod(t *testing.T) {
 	}
 	if d := Direct(p); d.Period != p || !d.Since.Equal(at(10, 9, 12)) {
 		t.Errorf("Direct(%s): period %q since %v", p, d.Period, d.Since)
+	}
+}
+
+// Every bounded reader leaves out a record after now, including the
+// Requests page, while All keeps it (#10031). A record stamped now counts;
+// the one just after it does not.
+func TestBoundedPeriodsExcludeFutureRecords(t *testing.T) {
+	pageHome(t)
+	now := holdClock(t, time.Date(2026, 10, 10, 12, 0, 0, 0, time.Local))
+	Append(Record{Time: now.Add(-10 * 24 * time.Hour), Agent: "claude", Provider: "openai", Model: "old", Input: 5, Output: 2, Status: 200})
+	Append(Record{Time: now, Agent: "claude", Provider: "openai", Model: "current", Input: 5, Output: 2, Status: 200})
+	Append(Record{Time: now.Add(time.Nanosecond), Agent: "claude", Provider: "openai", Model: "future", Input: 5, Output: 2, Status: 200})
+	rolling, _ := LastOf(24 * time.Hour)
+	for _, p := range []Period{Today, Week, Month, rolling} {
+		wantCalls, wantTokens, wantModel := 1, 7, "current"
+		if p == Month {
+			wantCalls, wantTokens = 2, 14
+		}
+		if got := p.Until(now); !got.Equal(now.Add(time.Nanosecond)) {
+			t.Errorf("%s Until: %v, want the instant after %v", p, got, now)
+		}
+		if got := p.cacheUntil(now); p != rolling && !got.IsZero() {
+			t.Errorf("%s cacheUntil: %v, want a stable cache identity", p, got)
+		}
+		l := LedgerOfAt(p, Filter{}, now)
+		if len(l.Rows) != wantCalls || l.Rows[0].Model != wantModel || l.Sum.Calls != wantCalls || l.Sum.Tokens() != wantTokens {
+			t.Errorf("LedgerOfAt(%s): %d rows, %+v; want %d rows led by %s and %d tokens", p, len(l.Rows), l.Sum, wantCalls, wantModel, wantTokens)
+		}
+		if pg := QueryPage(p, Filter{}, 0, 10); pg.Total != wantCalls || pg.Sum.Calls != wantCalls || pg.Sum.Tokens() != wantTokens {
+			t.Errorf("QueryPage(%s): %d rows, %+v; want %d rows and %d tokens", p, pg.Total, pg.Sum, wantCalls, wantTokens)
+		}
+		if s := Summarize(p); s.Calls != wantCalls || s.Tokens() != wantTokens {
+			t.Errorf("Summarize(%s): %+v; want %d calls and %d tokens", p, s.Totals, wantCalls, wantTokens)
+		}
+	}
+	if got := All.Until(now); !got.IsZero() {
+		t.Errorf("All Until: %v, want no upper bound", got)
+	}
+	if l := LedgerOfAt(All, Filter{}, now); len(l.Rows) != 3 {
+		t.Errorf("All: %d rows, want 3", len(l.Rows))
 	}
 }
 

@@ -130,14 +130,28 @@ func (p Period) Known() bool {
 	return p.IsRange() || p.Last() > 0
 }
 
-// Until is when the period ends, as of now: the midnight after a picked
-// range's last day, or the minute its end names, zero for a preset, which
-// runs up to now.
+// Until is the first instant after the period ends: the midnight after a
+// picked range's last day, the minute its end names, or one nanosecond after
+// now for a preset other than All and for a rolling window, so a record
+// stamped now counts. Zero means no upper bound.
 func (p Period) Until(now time.Time) time.Time {
 	if _, until, ok := p.bounds(now.Location()); ok {
 		return until
 	}
+	if p == Today || p == Week || p == Month || p.Last() > 0 {
+		return now.Add(time.Nanosecond)
+	}
 	return time.Time{}
+}
+
+// cacheUntil is the end a cached page is keyed by. A preset ends at now,
+// but that moving instant is not part of its identity: its rows are filtered
+// at now each time they are read.
+func (p Period) cacheUntil(now time.Time) time.Time {
+	if p == Today || p == Week || p == Month {
+		return time.Time{}
+	}
+	return p.Until(now)
 }
 
 // after is whether t falls past the period's end.
