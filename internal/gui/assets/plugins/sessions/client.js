@@ -151,6 +151,23 @@ magpie.plugin("sessions", (ctx) => {
   // their own, not "No folder", keeps them apart from sessions whose agent
   // recorded no folder.
   const DRAFTS = "\x00drafts";
+  const RECENT = "\x00recent";
+  // WorkBuddy's own sidebar is a flat list of its conversations' titles,
+  // no folders: its CLI makes a workspace of its own for a chat with no
+  // project (a timestamped folder under ~/WorkBuddy), one folder each, so
+  // per-folder groups would only repeat the timestamps. Its sessions are
+  // one Recent sessions list; the row's tooltip keeps the working folder.
+  const RECENT_AGENTS = ["workbuddy"];
+  // a WorkBuddy chat with no project runs in a timestamped workspace its
+  // CLI makes under ~/WorkBuddy; a real project path is left alone
+  const workbuddyRecent = (s) => {
+    if (!RECENT_AGENTS.includes(s.agent)) return false;
+    if (!s.cwd || !data?.home) return true; // no folder of its own: recent too
+    const home = data.home.replace(/\\/g, "/").replace(/\/+$/, "");
+    const cwd = s.cwd.replace(/\\/g, "/").replace(/\/+$/, "");
+    const prefix = (home + "/WorkBuddy/").toLowerCase();
+    return cwd.toLowerCase().startsWith(prefix) && /^\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}$/.test(cwd.slice(prefix.length));
+  };
   const zcodeDraft = (s) => {
     const home = (data?.home || "").replace(/\\/g, "/").replace(/\/+$/, "");
     if (!s.cwd) return false;
@@ -162,9 +179,9 @@ magpie.plugin("sessions", (ctx) => {
     if (!home || s.agent !== "zcode") return false;
     return c === home + "/.zcode/workspace" || c.startsWith(home + "/.zcode/workspace/");
   };
-  const groupOf = (s) => zcodeDraft(s) ? DRAFTS : s.cwd || (s.gateway ? GW : "");
+  const groupOf = (s) => workbuddyRecent(s) ? RECENT : zcodeDraft(s) ? DRAFTS : s.cwd || (s.gateway ? GW : "");
   const groupName = (k) => k === GW ? t("Seen through the gateway")
-    : k === DRAFTS ? t("Draft sessions") : k ? baseName(k) : t("No folder");
+    : k === DRAFTS ? t("Draft sessions") : k === RECENT ? t("Recent sessions") : k ? baseName(k) : t("No folder");
 
   // A folder an app or the system made, not a project of the reader's: the
   // disk's root, a temp folder, or one under a hidden folder of a home
@@ -1106,10 +1123,19 @@ magpie.plugin("sessions", (ctx) => {
     // the projects in one list, the folders apps and the system made
     // folded under them, and the folders agents made one session each
     // (DRAFTS) after the projects: they are no projects, but the reader
-    // looks for the sessions in them, so not folded away either
-    const all = [...groups].filter(([k]) => !scratch(k) && k !== DRAFTS);
+    // looks for the sessions in them, so not folded away either. An agent
+    // whose own UI lists its conversations flat (WorkBuddy) has its one
+    // Recent sessions group first: its per-chat folders would only repeat
+    // timestamps.
+    const recent = groups.get(RECENT);
+    const all = [...groups].filter(([k]) => !scratch(k) && k !== DRAFTS && k !== RECENT);
     const rest = [...groups].filter(([k]) => scratch(k));
     const temp = groups.get(DRAFTS);
+    if (recent) {
+      const box = el("div", "list sm-folders");
+      box.append(folder(RECENT, recent, q));
+      tree.append(box);
+    }
     if (all.length || temp) {
       const box = el("div", "list sm-folders");
       if (all.length) folderList(box, all, FOLDERS, q);
@@ -1234,7 +1260,7 @@ magpie.plugin("sessions", (ctx) => {
     const fold = el("button", "fold");
     fold.type = "button";
     fold.setAttribute("aria-expanded", String(open));
-    const path = cwd === GW || cwd === DRAFTS ? "" : cwd;
+    const path = cwd === GW || cwd === DRAFTS || cwd === RECENT ? "" : cwd;
     const line = el("span", "sm-fline");
     // Claude Code's and Codex's own pickers head a project's sessions by
     // their titles (claude /resume and "most recent in the current
@@ -1380,7 +1406,9 @@ magpie.plugin("sessions", (ctx) => {
     who.append(sub);
     // a draft session's folder is a name its agent made: the row says
     // nothing of it otherwise (the group of them is one)
-    if (zcodeDraft(s)) r.title = s.cwd;
+    // a session in a synthetic group (a draft, or an agent whose own list
+    // is flat) says its working folder in the tooltip
+    if (zcodeDraft(s) || workbuddyRecent(s)) r.title = s.cwd || "";
     const hit = hitOf(s);
     if (hit) who.append(hitLine(hit, s.transcript ? s : null));
     // what it spent, as the Usage page's list shows it
@@ -2039,7 +2067,7 @@ magpie.plugin("sessions", (ctx) => {
       : folders ? t("Delete all {n} sessions in {k} folders?", { n, k: folders })
       : t("Delete {n} sessions?", { n })));
     ed.append(h);
-    if (folder && folder !== GW && folder !== DRAFTS) ed.append(el("p", "sub sm-ask-path", folder));
+    if (folder && folder !== GW && folder !== DRAFTS && folder !== RECENT) ed.append(el("p", "sub sm-ask-path", folder));
     // picked by size: the dialog says by which
     const under = smallUnder(ids);
     if (under) ed.append(el("p", "sm-ask-small", t("Each used fewer than {n} tokens", { n: small(under) })));
