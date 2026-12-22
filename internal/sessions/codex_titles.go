@@ -247,6 +247,36 @@ func CodexTitles(ids []string) map[string]string {
 	}
 	return codexTitlesAt(codexTitleIndexPath(), ids)
 }
+
+// CodexSessionTitles are the names Codex sessions go by: Orca's for a
+// session it runs, else Codex's thread name, else the title its own files
+// give, else the first words recorded through the gateway. The Routing
+// page and the Context page read the same names the Sessions page shows.
+func CodexSessionTitles(ids []string) map[string]string {
+	out := CodexTitles(ids)
+	keys := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id != "" {
+			keys = append(keys, "codex:"+id)
+		}
+	}
+	for k, name := range OrcaTitles(keys) {
+		out[strings.TrimPrefix(k, "codex:")] = name
+	}
+	keys = keys[:0]
+	for _, id := range ids {
+		if id != "" && out[id] == "" {
+			keys = append(keys, "codex:"+id)
+		}
+	}
+	for k, name := range Titles(keys) {
+		if name != "" {
+			out[strings.TrimPrefix(k, "codex:")] = name
+		}
+	}
+	return out
+}
+
 func codexTitlesAt(path string, ids []string) map[string]string {
 	out := make(map[string]string)
 	if len(ids) == 0 {

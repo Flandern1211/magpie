@@ -115,7 +115,7 @@ func pricedRoutes(routes []gateway.Route) []routeJSON {
 			ids = append(ids, id)
 		}
 	}
-	titles := sessions.CodexTitles(ids)
+	titles := sessions.CodexSessionTitles(ids)
 	var loose []string
 	need, now := false, time.Now()
 	for _, r := range routes {
@@ -506,27 +506,11 @@ func withGatewayTitles(out map[string]string, keys []string) map[string]string {
 	return out
 }
 
-// codexReadableTitles is each Codex thread's name from Codex's index, else
-// the title its own files give (its first prompt, as the Sessions page
-// heads it), else the first words recorded through the gateway: a thread
-// never named was headed by its folder and id alone.
+// codexReadableTitles is each Codex thread's display name: Orca's for a
+// session it runs, else Codex's index, else the title its own files give,
+// else the first words recorded through the gateway.
 func codexReadableTitles(ids []string) map[string]string {
-	out := sessions.CodexTitles(ids)
-	var keys []string
-	for _, id := range ids {
-		if id != "" && out[id] == "" {
-			keys = append(keys, "codex:"+id)
-		}
-	}
-	if len(keys) == 0 {
-		return out
-	}
-	for k, name := range withGatewayTitles(sessions.Titles(keys), keys) {
-		if name != "" {
-			out[strings.TrimPrefix(k, "codex:")] = name
-		}
-	}
-	return out
+	return sessions.CodexSessionTitles(ids)
 }
 
 // traceRoutes serves the routing trace for the Gateway view to play: it
@@ -556,7 +540,7 @@ func traceRoutes(mux *http.ServeMux) {
 			return
 		}
 		if !in.Groups {
-			writeJSON(rw, sessions.CodexTitles(in.IDs))
+			writeJSON(rw, codexReadableTitles(in.IDs))
 			return
 		}
 		var rows []gateway.Route
