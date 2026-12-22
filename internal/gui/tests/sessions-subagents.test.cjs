@@ -209,6 +209,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const { view, errors, still, tr, tidy } = await open(engine, lang, width, "codex", t);
         const row = (id) => view.locator(`.row.sm-sess[data-id="${id}"]`);
         await row("x-1").waitFor();
+        // Codex's own resume picker filters to the cwd and heads its
+        // sessions by their names: the latest title leads the group
+        const folderHead = view.locator(".sm-folder .sm-fline").first();
+        assert.equal((await folderHead.locator(".name").textContent()).trim(), "Lead the port", "the latest Codex title leads the project group");
+        assert.equal((await folderHead.locator(".sm-path").textContent()).trim(), "/work/app", "the project's folder is the secondary context");
         const tops = await view.locator(".sm-group > .sm-item > .row.sm-sess").evaluateAll((rs) => rs.map((r) => r.dataset.id));
         assert.deepEqual(tops, ["x-1", "x-4", "x-5", "x-6"], "only main sessions on top; a loop or a parent not listed stays on top");
         assert.equal((await view.locator(".sm-folder .note").textContent()).trim(), await tr("{n} sessions", { n: 4 }), "the folder counts conversations: a thread under another is part of it (shangyuan0818 on X)");

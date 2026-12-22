@@ -1236,12 +1236,13 @@ magpie.plugin("sessions", (ctx) => {
     fold.setAttribute("aria-expanded", String(open));
     const path = cwd === GW || cwd === DRAFTS ? "" : cwd;
     const line = el("span", "sm-fline");
-    // Claude Code's own picker heads a project's sessions by their titles
-    // (/resume, --continue "the most recent conversation in the current
-    // directory"): the latest conversation's title leads the group and the
-    // project's folder stands beside it, quieter
+    // Claude Code's and Codex's own pickers head a project's sessions by
+    // their titles (claude /resume and "most recent in the current
+    // directory"; codex resume filters to the cwd until --all): the latest
+    // conversation's title leads the group and the project's folder stands
+    // beside it, quieter
     const latest = members.reduce((x, s) => (s.last || "") > (x.last || "") ? s : x, members[0]);
-    const titleFirst = data.agent === "claude" && latest?.title;
+    const titleFirst = (data.agent === "claude" || data.agent === "codex") && latest?.title;
     line.append(el("span", "name", titleFirst ? latest.title : groupName(cwd)));
     const where = path ? titleFirst ? path : whereOf(path) : "";
     if (where) line.append(el("span", "sub sm-path", where));
