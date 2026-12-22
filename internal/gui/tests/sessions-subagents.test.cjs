@@ -144,6 +144,11 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         }
         const row = (id) => view.locator(`.row.sm-sess[data-id="${id}"]`);
         await row("c-1").waitFor();
+        // Claude Code's own picker heads a project by its sessions' titles:
+        // the latest title leads, the project folder beside it
+        const folderHead = view.locator(".sm-folder .sm-fline").first();
+        assert.equal((await folderHead.locator(".name").textContent()).trim(), "Refactor the parser", "the latest Claude title leads the project group");
+        assert.equal((await folderHead.locator(".sm-path").textContent()).trim(), "/work/app", "the project's folder is the secondary context");
         const item = row("c-1").locator("xpath=..");
         const fold = item.locator(":scope > .sm-subs > .sm-subs-fold");
         assert.equal(await fold.count(), 1);

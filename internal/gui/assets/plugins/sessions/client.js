@@ -1236,13 +1236,18 @@ magpie.plugin("sessions", (ctx) => {
     fold.setAttribute("aria-expanded", String(open));
     const path = cwd === GW || cwd === DRAFTS ? "" : cwd;
     const line = el("span", "sm-fline");
-    line.append(el("span", "name", groupName(cwd)));
-    const where = path ? whereOf(path) : "";
+    // Claude Code's own picker heads a project's sessions by their titles
+    // (/resume, --continue "the most recent conversation in the current
+    // directory"): the latest conversation's title leads the group and the
+    // project's folder stands beside it, quieter
+    const latest = members.reduce((x, s) => (s.last || "") > (x.last || "") ? s : x, members[0]);
+    const titleFirst = data.agent === "claude" && latest?.title;
+    line.append(el("span", "name", titleFirst ? latest.title : groupName(cwd)));
+    const where = path ? titleFirst ? path : whereOf(path) : "";
     if (where) line.append(el("span", "sub sm-path", where));
     const words = el("span", "sm-fwords");
     words.append(line);
-    const latest = members.reduce((x, s) => (s.last || "") > (x.last || "") ? s : x, members[0]);
-    if (latest) words.append(el("span", "sm-latest", latest.title || t("(no prompt)")));
+    if (latest && !titleFirst) words.append(el("span", "sm-latest", latest.title || t("(no prompt)")));
     fold.append(svg(CHEV_R, 10, 1.6), words);
     fold.onclick = () => {
       if (opened.has(cwd)) opened.delete(cwd); else opened.add(cwd);
