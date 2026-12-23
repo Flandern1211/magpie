@@ -65,7 +65,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const view = page.locator("#view-sessions");
       const folders = view.locator(".sm-folders .row.sm-folder");
       await folders.first().waitFor();
-      assert.deepEqual(await folders.locator(".fold .name").allTextContents(), ["app", "Draft sessions"]);
+      assert.deepEqual(await folders.locator(".fold .name").allTextContents(), ["fix the login", "Draft sessions"]);
       assert.equal((await folders.nth(1).locator(".note").last().textContent()).trim(), "3 sessions");
       assert.deepEqual(errors, []);
     });

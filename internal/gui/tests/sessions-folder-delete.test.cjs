@@ -123,7 +123,14 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
       const view = page.locator("#view-sessions");
       const row = (id) => view.locator(`.row.sm-sess[data-id="${id}"]`);
       await row("a-run").waitFor();
-      const folder = (name) => view.locator(".row.sm-folder").filter({ has: page.locator(".fold .name", { hasText: new RegExp("^" + name + "$") }) });
+      // Locate project folders by their path (the row's title, which stays
+      // the cwd as the header title changes with the latest conversation);
+      // the synthetic No folder group keeps its name.
+      const folder = (name) => {
+        const path = name === "app" ? "/work/app" : name === "old-blog" ? "/work/old-blog" : "";
+        if (path) return view.locator(`.row.sm-folder[title="${path}"]`);
+        return view.locator(".row.sm-folder").filter({ has: page.locator(".fold .name", { hasText: new RegExp("^" + name + "$") }) });
+      };
       const box = (name) => folder(name).locator("input.sm-folder-check");
       const said = (text) => page.waitForFunction((x) => document.querySelector("#status")?.textContent === x, text)
         .catch(async () => assert.equal(await page.locator("#status").textContent(), text));
