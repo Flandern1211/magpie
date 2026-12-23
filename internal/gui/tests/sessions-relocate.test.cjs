@@ -97,8 +97,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         await page.goto("http://magpie.test/?view=sessions");
         const view = page.locator("#view-sessions");
         const tr = (k, vars) => page.evaluate(([k, vars]) => t(k, vars), [k, vars]);
-        const folder = (name) => view.locator(".row.sm-folder").filter({ has: page.locator(".fold .name", { hasText: new RegExp("^" + name + "$") }) });
-        await folder("old-app").waitFor();
+        const folder = (path) => view.locator(`.row.sm-folder[title="${path}"]`);
+        await folder("/work/old-app").waitFor();
 
         // every string has its translation
         if (lang !== "en") {
@@ -108,20 +108,20 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
 
         // Relocate is in the folder's ⋯ menu; a read-only folder has none
         const relocate = await tr("Relocate project");
-        assert.equal(await folder("desk").locator(".sm-folder-more").count(), 0, "no Relocate where a session is read-only");
-        const more = folder("old-app").locator(".sm-folder-more");
+        assert.equal(await folder("/work/desk").locator(".sm-folder-more").count(), 0, "no Relocate where a session is read-only");
+        const more = folder("/work/old-app").locator(".sm-folder-more");
         await more.scrollIntoViewIfNeeded();
-        await folder("old-app").hover();
+        await folder("/work/old-app").hover();
         const box = await more.boundingBox();
         assert(box && box.x + box.width <= width, "the ⋯ fits in the row");
         // a right-click on the row opens the same menu at the pointer, not under the ⋯ (mmmg_btc on X)
-        const nameAt = folder("old-app").locator(".fold .name");
+        const nameAt = folder("/work/old-app").locator(".fold .name");
         await nameAt.click({ button: "right" });
         await page.locator(".row-menu").waitFor();
         await atPointer(page, nameAt, page.locator(".row-menu"));
         await page.keyboard.press("Escape");
         await page.locator(".row-menu").waitFor({ state: "detached" });
-        const open0 = await folder("old-app").locator(".fold").getAttribute("aria-expanded");
+        const open0 = await folder("/work/old-app").locator(".fold").getAttribute("aria-expanded");
         const y0 = await page.evaluate(() => document.querySelector("#view-sessions").scrollTop);
         await more.click();
         const move = page.locator(".row-menu").getByRole("menuitem", { name: relocate, exact: true });
@@ -129,7 +129,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         const ask = page.locator("#modal .sm-ask");
         await ask.waitFor();
         assert.equal(await page.evaluate(() => document.querySelector("#view-sessions").scrollTop), y0, "the click held the page still");
-        assert.equal(await folder("old-app").locator(".fold").getAttribute("aria-expanded"), open0, "Relocate didn't unfold the folder");
+        assert.equal(await folder("/work/old-app").locator(".fold").getAttribute("aria-expanded"), open0, "Relocate didn't unfold the folder");
         assert.equal((await ask.locator(".ehead b").textContent()).trim(), await tr("Relocate Claude Code project"));
         assert.equal((await ask.locator(".sm-ask-path").textContent()).trim(), "/work/old-app");
         const over = await ask.evaluate((e) => e.scrollWidth > e.clientWidth || e.getBoundingClientRect().right > innerWidth);
@@ -170,8 +170,8 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(calls.length, 3);
         assert.deepEqual(calls[2], { from: "/work/old-app", to: "/work/new-app", wsl: "", token: "tk-/work/new-app" });
         assert.equal((await info.textContent()).trim(), await tr("Relocation complete. Original files and recovery manifest: {dir}", { dir: "/home/me/.claude/magpie-relocations/project-1" }));
-        await folder("new-app").waitFor();
-        assert.equal(await folder("old-app").count(), 0);
+        await folder("/work/new-app").waitFor();
+        assert.equal(await folder("/work/old-app").count(), 0);
         assert.deepEqual(errors, []);
       });
     }

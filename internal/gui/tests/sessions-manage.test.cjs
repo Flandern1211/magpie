@@ -155,9 +155,10 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
         assert.equal(await top(l), before, `${what} moved the page`);
       };
 
-      // the tree: by folder, the latest one open, the other folded
+      // the tree: by folder, the latest one open, the other folded; Claude
+      // Code's picker heads each project by its latest conversation's title
       const folders = view.locator(".row.sm-folder");
-      assert.deepEqual(await folders.locator(".fold .name").allTextContents(), ["app", "blog"]);
+      assert.deepEqual(await folders.locator(".fold .name").allTextContents(), ["still running", "write the post"]);
       assert.equal(await folders.nth(0).locator(".fold").getAttribute("aria-expanded"), "true");
       assert.equal(await folders.nth(1).locator(".fold").getAttribute("aria-expanded"), "false");
       assert.equal(await row("b-1").count(), 0, "a folded folder's sessions aren't shown");

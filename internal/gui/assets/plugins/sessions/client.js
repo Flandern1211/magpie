@@ -1268,7 +1268,7 @@ magpie.plugin("sessions", (ctx) => {
     // conversation's title leads the group and the project's folder stands
     // beside it, quieter
     const latest = members.reduce((x, s) => (s.last || "") > (x.last || "") ? s : x, members[0]);
-    const titleFirst = (data.agent === "claude" || data.agent === "codex") && latest?.title;
+    const titleFirst = data.agent === "claude" && latest?.title && path && !scratch(cwd);
     line.append(el("span", "name", titleFirst ? latest.title : groupName(cwd)));
     const where = path ? titleFirst ? path : whereOf(path) : "";
     if (where) line.append(el("span", "sub sm-path", where));

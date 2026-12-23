@@ -88,14 +88,16 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
           assert.deepEqual(missing, [], `${lang} has every string`);
         }
 
-        // the projects, newest first; the newest open
-        assert.deepEqual(await folders.locator(".fold .name").allTextContents(), ["app", "blog"]);
+        // the projects, newest first; the newest open. Claude Code's picker
+        // heads a project by its latest session's title, the project's path
+        // standing beside it.
+        assert.deepEqual(await folders.locator(".fold .name").allTextContents(), ["fix the login", "write the post"]);
         const app = folders.nth(0);
         assert.equal(await app.locator(".fold").getAttribute("aria-expanded"), "true");
-        assert.equal(await app.locator(".sm-latest").textContent(), "fix the login");
+        assert.equal(await app.locator(".sm-latest").count(), 0, "the title leads the header, not a subtitle");
         assert.notEqual((await app.locator(".sm-ago").textContent()).trim(), "");
         assert.equal(await app.getAttribute("title"), "/home/me/work/app");
-        if (width > 560) assert.equal(await app.locator(".sm-path").textContent(), "~/work");
+        if (width > 560) assert.equal(await app.locator(".sm-path").textContent(), "/home/me/work/app");
 
         // the rest folded at the end, saying how many
         const others = view.locator(".sm-others");
