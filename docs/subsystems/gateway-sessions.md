@@ -442,6 +442,22 @@ capabilities. Verification: `TestOrcaTitlesNameItsChats`,
 Codex name paths are held by `TestSessionTitlesPreferOrcaForCodex` in
 [`session_names_test.go`](../../internal/gui/session_names_test.go).
 
+The Sessions page's list (`plugins/sessions/client.js`) keeps its folder
+groups and adds three agent-specific presentations. Claude Code's and
+Codex's project folders are headed by the project's latest conversation
+title with the project path alongside; synthetic
+groups (gateway, drafts, scratch/Other folders) keep their names. Claude
+Code and Codex sessions whose `cwd` is under `~/.orca/` or `~/orca/` — the
+trees Orca dispatches workers into — are rendered in a separate "Created
+by Orca" section after the agent's own sessions, each section grouping its
+sessions by `cwd` with source-scoped folder identities (deletion, paging,
+selection and nesting stay within their source). WorkBuddy's timestamped
+per-chat folders under `~/WorkBuddy/YYYY-MM-DD-HH-MM-SS` are one Recent
+sessions group, open first, each row keeping its working folder in its
+tooltip. Verification: `sessions-orca-sections.test.cjs`,
+`sessions-subagents.test.cjs`, `sessions-workbuddy-recent.test.cjs`,
+`sessions-folder-list.test.cjs`.
+
 A ZCode request names its session without the `sess_` prefix ZCode's
 database gives it, so `Titles` looks a `zcode:` key up under both and
 answers under the id asked for (#5195). Verification:
