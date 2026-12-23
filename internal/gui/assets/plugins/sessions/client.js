@@ -67,7 +67,7 @@ magpie.plugin("sessions", (ctx) => {
   // off, no row carries a checkbox and there is no bar over the list
   // (yetone: a box on every row, and a lone Delete under the Trash).
   let selecting = false;
-  let othersOpen = false;     // the folders an app or the system made, unfolded
+  const othersOpen = new Set(); // source sections whose temporary folders are unfolded
   const picked = new Set();   // ids picked to delete, of the agent shown
   // the sizes the bar's By tokens picks under, each session counted as its
   // row shows it; smallPicked is the size last picked by, while the pick
@@ -152,6 +152,23 @@ magpie.plugin("sessions", (ctx) => {
   // recorded no folder.
   const DRAFTS = "\x00drafts";
   const RECENT = "\x00recent";
+  const sourceOf = (s) => {
+    if (s.agent !== "claude" || !s.cwd || !data?.home) return "";
+    const home = data.home.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    const cwd = s.cwd.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
+    return cwd.startsWith(home + "/.orca/") || cwd.startsWith(home + "/orca/") ? "orca" : "";
+  };
+  const scopedFolder = (s) => {
+    const folder = workbuddyRecent(s) ? RECENT : zcodeDraft(s) ? DRAFTS : s.cwd || (s.gateway ? GW : "");
+    const source = sourceOf(s);
+    return source ? `${source}\x01${folder}` : folder;
+  };
+  const folderInfo = (key) => {
+    const at = key.indexOf("\x01");
+    if (at < 0) return { source: "", folder: key };
+    const source = key.slice(0, at);
+    return source === "orca" ? { source, folder: key.slice(at + 1) } : { source: "", folder: key };
+  };
   // WorkBuddy's own sidebar is a flat list of its conversations' titles,
   // no folders: its CLI makes a workspace of its own for a chat with no
   // project (a timestamped folder under ~/WorkBuddy), one folder each, so
@@ -174,22 +191,28 @@ magpie.plugin("sessions", (ctx) => {
     const c = s.cwd.replace(/\\/g, "/");
     // Codex Desktop makes ~/Documents/Codex/<date>/<name> for every chat
     // started without a project (its outputs/ and work/), and Codex also
-    // runs in temp folders and worktrees
-    if (s.agent === "codex") return /\/Documents\/Codex\/\d{4}-\d{2}-\d{2}\//i.test(c) || scratch(s.cwd);
+    // runs in temp folders and worktrees. Orca's own worker trees are not
+    // drafts: they are the Orca section's projects.
+    if (s.agent === "codex") return sourceOf(s) !== "orca" && (/\/Documents\/Codex\/\d{4}-\d{2}-\d{2}\//i.test(c) || scratch(s.cwd));
     if (!home || s.agent !== "zcode") return false;
     return c === home + "/.zcode/workspace" || c.startsWith(home + "/.zcode/workspace/");
   };
-  const groupOf = (s) => workbuddyRecent(s) ? RECENT : zcodeDraft(s) ? DRAFTS : s.cwd || (s.gateway ? GW : "");
-  const groupName = (k) => k === GW ? t("Seen through the gateway")
-    : k === DRAFTS ? t("Draft sessions") : k === RECENT ? t("Recent sessions") : k ? baseName(k) : t("No folder");
+  const groupOf = scopedFolder;
+  const groupName = (key) => {
+    const { folder } = folderInfo(key);
+    return folder === GW ? t("Seen through the gateway")
+      : folder === DRAFTS ? t("Draft sessions") : folder === RECENT ? t("Recent sessions") : folder ? baseName(folder) : t("No folder");
+  };
 
   // A folder an app or the system made, not a project of the reader's: the
   // disk's root, a temp folder, or one under a hidden folder of a home
   // (~/.some-agent/…). They go under a fold of their own after the
   // projects (yetone: "/", "T" and folders named by UUIDs led the list).
-  const scratch = (k) => {
-    if (!k || k === GW || k === DRAFTS) return false;
-    const p = k.replace(/\\/g, "/").replace(/\/+$/, "");
+  const scratch = (key) => {
+    const { source, folder } = folderInfo(key);
+    if (source === "orca") return false; // Orca's worker trees are the Orca section's projects
+    if (!folder || folder === GW || folder === DRAFTS || folder === RECENT) return false;
+    const p = folder.replace(/\\/g, "/").replace(/\/+$/, "");
     return p === "" || /^[a-z]:$/i.test(p)
       || /^\/(private\/)?(tmp|var\/tmp|var\/folders)(\/|$)/.test(p)
       || /\/AppData\/Local\/Temp(\/|$)/i.test(p)
@@ -1091,8 +1114,14 @@ magpie.plugin("sessions", (ctx) => {
       openedFor = data.agent;
       opened.clear();
       drawnIn.clear();
-      const first = list.find((s) => !scratch(groupOf(s)) && groupOf(s) !== DRAFTS) || list[0];
-      if (first) opened.add(groupOf(first));
+      const openedSources = new Set();
+      for (const s of list) {
+        const key = groupOf(s), source = folderInfo(key).source;
+        if (scratch(key) || folderInfo(key).folder === DRAFTS || openedSources.has(source)) continue;
+        opened.add(key);
+        openedSources.add(source);
+      }
+      if (!opened.size && list[0]) opened.add(groupOf(list[0]));
     }
     nest(list);
     // a session shown under another stays in sight: its folder and every
@@ -1109,6 +1138,13 @@ magpie.plugin("sessions", (ctx) => {
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k).push(s);
     }
+    const sources = new Map();
+    for (const [key, items] of groups) {
+      const { source } = folderInfo(key);
+      const name = source || "own";
+      if (!sources.has(name)) sources.set(name, new Map());
+      sources.get(name).set(key, items);
+    }
     tree.replaceChildren();
     folderBoxes.clear();
     const note = searchNote();
@@ -1120,51 +1156,56 @@ magpie.plugin("sessions", (ctx) => {
       return;
     }
     const q = query.trim();
-    // the projects in one list, the folders apps and the system made
-    // folded under them, and the folders agents made one session each
-    // (DRAFTS) after the projects: they are no projects, but the reader
-    // looks for the sessions in them, so not folded away either. An agent
-    // whose own UI lists its conversations flat (WorkBuddy) has its one
-    // Recent sessions group first: its per-chat folders would only repeat
-    // timestamps.
-    const recent = groups.get(RECENT);
-    const all = [...groups].filter(([k]) => !scratch(k) && k !== DRAFTS && k !== RECENT);
-    const rest = [...groups].filter(([k]) => scratch(k));
-    const temp = groups.get(DRAFTS);
-    if (recent) {
-      const box = el("div", "list sm-folders");
-      box.append(folder(RECENT, recent, q));
-      tree.append(box);
-    }
-    if (all.length || temp) {
-      const box = el("div", "list sm-folders");
-      if (all.length) folderList(box, all, FOLDERS, q);
-      if (temp) box.append(folder(DRAFTS, temp, q));
-      tree.append(box);
-    }
-    if (rest.length) tree.append(othersBox(rest, q));
+    // Orca's worker trees (cwd under ~/.orca or ~/orca) are one section of
+    // their own; the agent's own sessions come first, each with its cwd
+    // project groups. WorkBuddy keeps its flat Recent sessions group.
+    const hasOrca = sources.has("orca");
+    const appendSection = (source, sectionGroups, heading, cls) => {
+      const recent = sectionGroups.get(RECENT);
+      const projects = [...sectionGroups].filter(([k]) => !scratch(k) && k !== DRAFTS && k !== RECENT);
+      const rest = [...sectionGroups].filter(([k]) => scratch(k));
+      const temp = sectionGroups.get(DRAFTS);
+      const wrap = heading ? el("section", `sm-source ${cls}`) : null;
+      const root = wrap || tree;
+      if (heading) wrap.append(el("div", "sm-source-title", heading));
+      if (recent) {
+        const box = el("div", "list sm-folders");
+        box.append(folder(RECENT, recent, q, source));
+        root.append(box);
+      }
+      if (projects.length || temp) {
+        const box = el("div", "list sm-folders");
+        if (projects.length) folderList(box, projects, FOLDERS, q, source);
+        if (temp) box.append(folder(DRAFTS, temp, q, source));
+        root.append(box);
+      }
+      if (rest.length) root.append(othersBox(rest, q, source));
+      if (wrap) tree.append(wrap);
+    };
+    appendSection("", sources.get("own") || new Map(), hasOrca ? (current()?.name || data.agent) : "", "sm-source-agent");
+    if (hasOrca) appendSection("orca", sources.get("orca"), t("Created by Orca"), "sm-source-orca");
     if (others) tree.append(others);
     toFocus();
   }
 
   // folderList draws into box a page of folders, or as many as were drawn
   // before, and down to the folder of the session opened to its details
-  function folderList(box, all, key, q) {
+  function folderList(box, all, key, q, source = "") {
     const top = rootOf.get(detail) || detail;
     const at = detail ? all.findIndex(([, items]) => items.some((s) => s.id === top)) : -1;
-    const n = Math.min(all.length, Math.max(drawnIn.get(key) || SM_PAGE, at + 1));
-    for (const [cwd, items] of all.slice(0, n)) box.append(folder(cwd, items, q));
-    if (n < all.length) box.append(moreFolders(all, n, q, key));
+    const n = Math.min(all.length, Math.max(drawnIn.get(key + source) || SM_PAGE, at + 1));
+    for (const [groupKey, items] of all.slice(0, n)) box.append(folder(groupKey, items, q, source));
+    if (n < all.length) box.append(moreFolders(all, n, q, key + source, source));
     return box;
   }
 
   // othersBox is the fold of the folders apps and the system made: shut
   // until the reader opens it, a search finds something in it, or the
   // session opened to its details is in it
-  function othersBox(rest, q) {
+  function othersBox(rest, q, source = "") {
     const box = el("div", "list sm-others");
     const top = rootOf.get(detail) || detail;
-    const open = othersOpen || !!q || (!!detail && rest.some(([, items]) => items.some((s) => s.id === top)));
+    const open = othersOpen.has(source) || !!q || (!!detail && rest.some(([, items]) => items.some((s) => s.id === top)));
     const r = el("div", "row sm-others-row");
     const fold = el("button", "fold sm-others-fold");
     fold.type = "button";
@@ -1172,10 +1213,10 @@ magpie.plugin("sessions", (ctx) => {
     const words = el("span", "sm-fwords");
     words.append(el("span", "name", t("Other folders")), el("span", "sm-latest", t("Temporary folders, the disk's root and apps' hidden folders")));
     fold.append(svg(CHEV_R, 10, 1.6), words);
-    fold.onclick = () => { othersOpen = !open; redrawList(); };
+    fold.onclick = () => { if (othersOpen.has(source)) othersOpen.delete(source); else othersOpen.add(source); redrawList(); };
     r.append(fold, el("span", "note", t(rest.length === 1 ? "{n} folder" : "{n} folders", { n: rest.length })), folderSlot());
     box.append(r);
-    if (open) folderList(box, rest, OTHERS, q);
+    if (open) folderList(box, rest, OTHERS, q, source);
     return box;
   }
 
@@ -1188,6 +1229,8 @@ magpie.plugin("sessions", (ctx) => {
     rootOf = new Map();
     for (const s of list) {
       let p = byId.get(s.parent_session), root = null;
+      const source = sourceOf(s);
+      if (p && sourceOf(p) !== source) p = null;
       const seen = new Set([s.id]);
       while (p && !seen.has(p.id) && seen.size <= MAX_DEPTH) {
         seen.add(p.id);
@@ -1206,7 +1249,7 @@ magpie.plugin("sessions", (ctx) => {
 
   // moreFolders adds the next page of folders above itself, as moreRow does
   // a folder's sessions
-  function moreFolders(all, n, q, key) {
+  function moreFolders(all, n, q, key, source = "") {
     drawnIn.set(key, n);
     const b = el("button", "text sess-page-more sm-more-folders");
     b.type = "button";
@@ -1216,7 +1259,7 @@ magpie.plugin("sessions", (ctx) => {
     b.onclick = (e) => {
       e.stopPropagation();
       const next = Math.min(all.length, n + SM_PAGE);
-      b.before(...all.slice(n, next).map(([cwd, items]) => folder(cwd, items, q)));
+      b.before(...all.slice(n, next).map(([groupKey, items]) => folder(groupKey, items, q, source)));
       n = next;
       drawnIn.set(key, n);
       if (n >= all.length) b.remove();
@@ -1228,8 +1271,10 @@ magpie.plugin("sessions", (ctx) => {
   // A folder's row: its name and where it is, the latest session's title
   // under them, and when that was and how many there are on the right.
   // What can be done to the whole folder is in its ⋯ menu, shown on hover.
-  function folder(cwd, items, q) {
-    const open = !!q || opened.has(cwd);
+  function folder(groupKey, items, q, source = "") {
+    const cwd = folderInfo(groupKey).folder;
+    const identity = groupKey;
+    const open = !!q || opened.has(identity);
     const g = el("div", "sm-group");
     const r = el("div", "row sm-folder");
     // the sessions under those on top are the folder's too
@@ -1248,8 +1293,8 @@ magpie.plugin("sessions", (ctx) => {
         c.indeterminate = !c.checked && writable.some((s) => picked.has(s.id));
       };
       c.sync();
-      folderBoxes.set(cwd, c);
-      c.setAttribute("aria-label", t("Select every session in {folder}", { folder: groupName(cwd) }));
+      folderBoxes.set(identity, c);
+      c.setAttribute("aria-label", t("Select every session in {folder}", { folder: groupName(identity) }));
       c.onclick = (e) => e.stopPropagation();
       c.onchange = () => {
         for (const s of writable) c.checked ? picked.add(s.id) : picked.delete(s.id);
@@ -1268,7 +1313,7 @@ magpie.plugin("sessions", (ctx) => {
     // conversation's title leads the group and the project's folder stands
     // beside it, quieter
     const latest = members.reduce((x, s) => (s.last || "") > (x.last || "") ? s : x, members[0]);
-    const titleFirst = (data.agent === "claude" || data.agent === "codex") && latest?.title && path && !scratch(cwd);
+    const titleFirst = (data.agent === "claude" || data.agent === "codex") && latest?.title && path && !scratch(identity);
     line.append(el("span", "name", titleFirst ? latest.title : groupName(cwd)));
     const where = path ? titleFirst ? path : whereOf(path) : "";
     if (where) line.append(el("span", "sub sm-path", where));
@@ -1277,9 +1322,10 @@ magpie.plugin("sessions", (ctx) => {
     if (latest && !titleFirst) words.append(el("span", "sm-latest", latest.title || t("(no prompt)")));
     fold.append(svg(CHEV_R, 10, 1.6), words);
     fold.onclick = () => {
-      if (opened.has(cwd)) opened.delete(cwd); else opened.add(cwd);
+      if (opened.has(identity)) opened.delete(identity); else opened.add(identity);
       redrawList();
     };
+
     const when = el("span", "sm-when");
     if (latest?.last) when.append(el("span", "sm-ago", ago(latest.last)));
     // conversations: a subagent's thread is part of the one it is under
@@ -1287,8 +1333,8 @@ magpie.plugin("sessions", (ctx) => {
     when.append(el("span", "note", t(ones === 1 ? "{n} session" : "{n} sessions", { n: ones })));
     r.append(fold, when);
     const acts = [];
-    const allInFolder = (data.sessions || []).filter((s) => groupOf(s) === cwd);
-    if (data.agent === "claude" && path && allInFolder.every((s) => !s.read_only && !s.gateway)
+    const allInFolder = (data.sessions || []).filter((s) => groupOf(s) === identity);
+    if (data.agent === "claude" && source !== "orca" && path && allInFolder.every((s) => !s.read_only && !s.gateway)
       && new Set(allInFolder.map((s) => s.wsl || "")).size === 1) {
       acts.push({ name: "Relocate project", icon: MOVE, run: () => askRelocate(cwd, allInFolder[0].wsl || "") });
     }
@@ -2067,7 +2113,8 @@ magpie.plugin("sessions", (ctx) => {
       : folders ? t("Delete all {n} sessions in {k} folders?", { n, k: folders })
       : t("Delete {n} sessions?", { n })));
     ed.append(h);
-    if (folder && folder !== GW && folder !== DRAFTS && folder !== RECENT) ed.append(el("p", "sub sm-ask-path", folder));
+    const folderPath = folder ? folderInfo(folder).folder : "";
+    if (folderPath && folderPath !== GW && folderPath !== DRAFTS && folderPath !== RECENT) ed.append(el("p", "sub sm-ask-path", folderPath));
     // picked by size: the dialog says by which
     const under = smallUnder(ids);
     if (under) ed.append(el("p", "sm-ask-small", t("Each used fewer than {n} tokens", { n: small(under) })));
