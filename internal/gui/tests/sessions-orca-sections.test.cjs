@@ -63,6 +63,7 @@ for (const engine of (process.env.BROWSER ? [process.env.BROWSER] : ["chromium",
     for (const width of WIDTHS) {
       for (const [agent, own, orcaIDs] of [
         ["claude", "c-native", ["c-orca", "c-bot"]],
+        ["codex", "x-native", ["x-orca", "x-bot"]],
       ]) {
         test(`${engine} ${lang} ${width}px ${agent}: Orca workers sit in their own section`, async (t) => {
           const browser = await (engine === "webkit" ? webkit.launch() : chromium.launch({ channel: "chromium" }));

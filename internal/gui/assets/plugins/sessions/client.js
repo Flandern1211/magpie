@@ -153,7 +153,7 @@ magpie.plugin("sessions", (ctx) => {
   const DRAFTS = "\x00drafts";
   const RECENT = "\x00recent";
   const sourceOf = (s) => {
-    if (s.agent !== "claude" || !s.cwd || !data?.home) return "";
+    if (!["claude", "codex"].includes(s.agent) || !s.cwd || !data?.home) return "";
     const home = data.home.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
     const cwd = s.cwd.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase();
     return cwd.startsWith(home + "/.orca/") || cwd.startsWith(home + "/orca/") ? "orca" : "";
